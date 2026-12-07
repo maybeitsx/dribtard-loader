@@ -1,3 +1,4 @@
+-- dribtard-loader:v3
 -- dribtard loader - paste into your executor. Do not edit.
 
 local function __dribtardFail(msg)
