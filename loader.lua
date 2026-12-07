@@ -96,27 +96,46 @@ local Seal = (function()
 
     local bor, band, bxor, bnot, lshift, rshift, rol
 
-    do
-        local ok, lib = pcall(require, "bit")
-        if ok and type(lib) == "table" and lib.bxor and lib.lshift then
-            bor, band, bxor, bnot = lib.bor, lib.band, lib.bxor, lib.bnot
-            lshift, rshift = lib.lshift, lib.rshift
-            rol = lib.rol
-        else
-            local b32
-            local ok2, lib2 = pcall(require, "bit32")
-            if ok2 and type(lib2) == "table" and lib2.bxor then
-                b32 = lib2
-            else
-                b32 = rawget(_G, "bit32")
+    -- Roblox's _G is a shared table, not the global environment, so bit32 has to
+    -- be looked up as a plain global first. Executors also vary in what they expose.
+    local function pickBits()
+        local getters = {
+            function() return bit32 end,
+            function() return bit end,
+            function() return rawget(_G, "bit32") end,
+            function() return rawget(_G, "bit") end,
+            function()
+                if type(getgenv) == "function" then return getgenv().bit32 end
+            end,
+            function()
+                if type(getgenv) == "function" then return getgenv().bit end
+            end,
+            function()
+                local ok, r = pcall(require, "bit")
+                if ok then return r end
+            end,
+            function()
+                local ok, r = pcall(require, "bit32")
+                if ok then return r end
+            end,
+        }
+        for _, get in ipairs(getters) do
+            local ok, lib = pcall(get)
+            if ok and type(lib) == "table" and lib.bxor and lib.lshift then
+                return lib
             end
-            if not (type(b32) == "table" and b32.bxor) then
-                error("dribtard: this executor has no bit library (bit/bit32)")
-            end
-            bor, band, bxor, bnot = b32.bor, b32.band, b32.bxor, b32.bnot
-            lshift, rshift = b32.lshift, b32.rshift
-            rol = b32.lrotate
         end
+        return nil
+    end
+
+    do
+        local lib = pickBits()
+        if not lib then
+            error("dribtard: this executor exposes no bit library (bit/bit32)")
+        end
+        bor, band, bxor, bnot = lib.bor, lib.band, lib.bxor, lib.bnot
+        lshift, rshift = lib.lshift, lib.rshift
+        rol = lib.rol or lib.lrotate
         if not rol then
             rol = function(x, n)
                 return bor(lshift(x, n), rshift(x, 32 - n))
